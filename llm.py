@@ -110,7 +110,8 @@ Hard rules:
 - Use ONLY numbers that appear in the JSON you are given, written the same way (PKR mn, percentages to 1 decimal, ratios to 2 decimals). Never compute new figures, never forecast numbers.
 - When citing the methodology, refer to it as "the methodology (p. N)" using the page numbers given.
 - The indicative rating is a model output for analyst review, not a rating opinion. Do not recommend a final rating.
-- Name the qualitative factors the analyst must assess (sponsor strength, governance, market position, coal/energy cost exposure, regional demand, export dependence) without assigning a view on them unless the data supports it.
+- Follow PACRA's Corporate Rating Methodology structure: Profile, Ownership, Governance, Management, Business Risk, Financial Risk. Use PACRA's metric names (FCFO, FCFO / Debt Servicing, Debt Payback, Leveraging, Net Cash Cycle). Cash-flow coverage matters more than book ratios.
+- Name what the analyst must assess for Profile, Ownership, Governance and Management (sponsor support, board oversight, key-person risk), and sector factors (coal/energy cost exposure, regional demand, export dependence), without assigning a view unless the data supports it.
 Output markdown with exactly these sections: ### Business profile, ### Financial risk profile, ### Key rating drivers, ### Risks and open questions."""
 
 

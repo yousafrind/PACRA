@@ -1,24 +1,39 @@
-# ILLUSTRATIVE scorecard for the cement sector.
-# Factors, weights and thresholds are placeholders chosen to be sensible for
-# Pakistani cement — they are NOT PACRA's. Replace them with the factors in
-# PACRA's published methodology before showing output as anything but a demo.
+# Cement scorecard ALIGNED TO PACRA's Corporate Rating Methodology (Jul-2026).
+# Structure and metric names follow PACRA. PACRA publishes NO weights, thresholds or scores,
+# so those below are this prototype's own, calibrated to PACRA's Cement Sector Study (Apr-2026):
+#   FY25 sector: gross margin ~31.5%, operating margin ~25.4%, leveraging ~19.7%,
+#   coverage ~6x (6MFY25) -> ~13.4x (6MFY26), working capital ~21-25 days;
+#   PACRA-rated cement universe spans A- to AA-.
 sector: Cement
+methodology: PACRA Corporate Rating Methodology (Jul-2026) + Cement Sector Study (Apr-2026)
 
-# Each factor: metric (from ratios), weight (sum = 100), basis (latest | avg3),
-# higher_is_better, and bands = [[threshold, score 1-5], ...] best first.
-# Below the last threshold scores 1.
+# Cyclical sector -> absolute rating ceiling (methodology: cyclical industries "unlikely to reach AAA").
+ceiling: AA
+
+# area: Business Risk | Financial Risk. Weights sum to 100.
+# basis: latest | avg3 (3-year average smooths the cement cycle).
+# bands: [[threshold, score 1-5], ...] best first; below the last threshold scores 1.
 factors:
-  - {name: "Scale (capacity, mtpa)",metric: capacity_mtpa,       weight: 10, basis: latest, higher_is_better: true,  bands: [[10, 5], [6, 4], [3, 3], [1.5, 2]]}
-  - {name: Capacity utilisation,    metric: capacity_utilization, weight: 10, basis: avg3,   higher_is_better: true,  bands: [[0.85, 5], [0.75, 4], [0.65, 3], [0.55, 2]]}
-  - {name: EBITDA margin,           metric: ebitda_margin,        weight: 15, basis: avg3,   higher_is_better: true,  bands: [[0.32, 5], [0.25, 4], [0.15, 3], [0.08, 2]]}
-  - {name: Debt / EBITDA,           metric: debt_to_ebitda,       weight: 15, basis: latest, higher_is_better: false, bands: [[1.0, 5], [2.0, 4], [3.0, 3], [4.5, 2]]}
-  - {name: Gearing (D/(D+E)),       metric: gearing,              weight: 10, basis: latest, higher_is_better: false, bands: [[0.25, 5], [0.40, 4], [0.55, 3], [0.70, 2]]}
-  - {name: Interest coverage,       metric: interest_coverage,    weight: 15, basis: latest, higher_is_better: true,  bands: [[8, 5], [5, 4], [3, 3], [1.5, 2]]}
-  - {name: DSCR,                    metric: dscr,                 weight: 15, basis: latest, higher_is_better: true,  bands: [[2.5, 5], [1.8, 4], [1.3, 3], [1.0, 2]]}
-  - {name: Current ratio,           metric: current_ratio,        weight: 10, basis: latest, higher_is_better: true,  bands: [[1.5, 5], [1.2, 4], [1.0, 3], [0.8, 2]]}
+  # --- Business Risk (40) ---
+  - {area: Business Risk,  name: "Scale (capacity, mtpa)",  metric: capacity_mtpa,        weight: 10, basis: latest, higher_is_better: true,  bands: [[12, 5], [7, 4], [4, 3], [2, 2]]}
+  - {area: Business Risk,  name: Capacity utilisation,      metric: capacity_utilization, weight: 5,  basis: avg3,   higher_is_better: true,  bands: [[0.80, 5], [0.70, 4], [0.60, 3], [0.50, 2]]}
+  - {area: Business Risk,  name: Operating Margin,          metric: operating_margin,     weight: 10, basis: avg3,   higher_is_better: true,  bands: [[0.30, 5], [0.24, 4], [0.18, 3], [0.10, 2]]}
+  - {area: Business Risk,  name: EBITDA Margin,             metric: ebitda_margin,        weight: 10, basis: avg3,   higher_is_better: true,  bands: [[0.34, 5], [0.28, 4], [0.20, 3], [0.12, 2]]}
+  - {area: Business Risk,  name: Return on Capital Employed, metric: roce,                weight: 5,  basis: latest, higher_is_better: true,  bands: [[0.25, 5], [0.18, 4], [0.12, 3], [0.06, 2]]}
+  # --- Financial Risk (60) ---
+  - {area: Financial Risk, name: FCFO / Finance cost,       metric: fcfo_to_finance_cost, weight: 15, basis: latest, higher_is_better: true,  bands: [[8, 5], [5, 4], [3, 3], [1.5, 2]]}
+  - {area: Financial Risk, name: FCFO / Debt Servicing,     metric: fcfo_to_debt_service, weight: 15, basis: latest, higher_is_better: true,  bands: [[1.5, 5], [1.2, 4], [1.0, 3], [0.7, 2]]}
+  - {area: Financial Risk, name: Debt Payback (years),      metric: debt_payback,         weight: 10, basis: latest, higher_is_better: false, bands: [[1.5, 5], [3, 4], [4.5, 3], [6, 2]]}
+  - {area: Financial Risk, name: Leveraging,                metric: leveraging,           weight: 10, basis: latest, higher_is_better: false, bands: [[0.20, 5], [0.35, 4], [0.50, 3], [0.65, 2]]}
+  - {area: Financial Risk, name: Net Cash Cycle (days),     metric: net_cash_cycle,       weight: 5,  basis: latest, higher_is_better: false, bands: [[15, 5], [30, 4], [45, 3], [60, 2]]}
+  - {area: Financial Risk, name: Current Ratio,             metric: current_ratio,        weight: 5,  basis: latest, higher_is_better: true,  bands: [[1.5, 5], [1.2, 4], [1.0, 3], [0.8, 2]]}
 
-# Weighted score (0-100) -> indicative long-term rating. Best first.
-rating_map: [[90, AA+], [82, AA], [75, AA-], [68, A+], [61, A], [54, A-], [47, BBB+], [40, BBB], [33, BBB-], [26, BB+], [19, BB], [0, BB-]]
+# Weighted score (0-100) -> indicative band, best first. Top band = sector ceiling.
+rating_map: [[80, AA], [70, AA-], [60, A+], [50, A], [42, A-], [35, BBB+], [28, BBB], [22, BBB-], [16, BB+], [0, BB]]
 
-# Search terms used to pull the relevant parts of the methodology PDF.
-methodology_terms: [business risk, financial risk, capacity, utilization, margin, leverage, coverage, liquidity, cash flow, sponsor, governance, cyclical]
+# PACRA's qualitative assessment areas. Analyst scores each -1 / 0 / +1 notch with a reason;
+# net qualitative adjustment capped at +/-3 notches and at the sector ceiling.
+qualitative: [Profile, Ownership, Governance, Management]
+
+# Search terms used to pull relevant passages from the methodology PDF.
+methodology_terms: [business risk, financial risk, cyclical, relative position, margin, EBITDA, coverage, FCFO, debt payback, leveraging, working capital, cash cycle, ownership, governance, management, ceiling]

@@ -27,18 +27,42 @@ def test_balance_and_unit_flags():
 
 def test_ratios_hand_calculated():
     r = ratios(fin())[2024]
-    assert r["ebitda"] == 13800 and r["total_debt"] == 28600
-    assert r["debt_to_ebitda"] == pytest.approx(2.0725, abs=1e-4)
-    assert r["gearing"] == pytest.approx(28600 / 79600)
-    assert r["interest_coverage"] == pytest.approx(13800 / 2900)
-    assert r["dscr"] == pytest.approx(13800 / 6400)
+    assert r["ebitda"] == 13800 and r["total_debt"] == 28600 and r["fcfo"] == 13800 - 2500
+    assert r["fcfo_to_finance_cost"] == pytest.approx(11300 / 2900)
+    assert r["excess_stb"] == 0                                    # STB 7,200 < inventory + debtors 12,200
+    assert r["fcfo_to_debt_service"] == pytest.approx(11300 / (2900 + 3500))
+    assert r["debt_payback"] == pytest.approx(28600 / 11300)
+    assert r["leveraging"] == pytest.approx(28600 / 79600)
+    assert r["roce"] == pytest.approx((8300 + 2900) / 79600)
+    assert r["net_cash_cycle"] == pytest.approx((9800 * 365 - 5200 * 365) / 47100 + 2400 * 365 / 62000)
     assert r["capacity_utilization"] == pytest.approx(0.72)
+
+
+def test_excess_stb_and_negative_fcfo():
+    f = fin()
+    f[2024].values["short_term_borrowings"] = 15200                # 3,000 above trade assets
+    f[2024].values["taxes_paid"] = 20000                           # FCFO negative
+    r = ratios(f)[2024]
+    assert r["excess_stb"] == 3000 and r["debt_payback"] == 99.0
 
 
 def test_scorecard_hand_calculated():
     s = scorecard(ratios(fin()), load_config())
-    assert [f["score"] for f in s["factors"]] == [4, 3, 3, 3, 4, 3, 4, 4]
-    assert s["score"] == pytest.approx(61.25) and s["rating"] == "A" and s["coverage"] == 1
+    assert [f["score"] for f in s["factors"]] == [4, 4, 2, 3, 3, 3, 5, 4, 3, 2, 4]
+    assert s["score"] == pytest.approx(61.25) and s["rating"] == "A+" and s["coverage"] == 1
+
+
+def test_calibration_bestway_fy25_within_one_notch():
+    """Sanity check against one real data point: Bestway Cement, PACRA AA- (Sep-25 rating report, FY25 figures).
+    Ratios as published by PACRA; scale assumed top band (largest producer); utilisation & EBITDA margin not published."""
+    from core import SCALE
+    published = {"capacity_mtpa": 15, "operating_margin": None, "roce": 44076 / (128234 + 58066),
+                 "fcfo_to_finance_cost": 27519 / 7625, "fcfo_to_debt_service": 0.8, "debt_payback": 2.8,
+                 "leveraging": 0.312, "net_cash_cycle": 16, "current_ratio": 1.1}
+    om = {2023: 25332 / 87742, 2024: 29372 / 103922, 2025: 33603 / 107759}
+    rat = {y: dict(published, operating_margin=om[y]) for y in om}
+    got = scorecard(rat, load_config())["rating"]
+    assert abs(SCALE.index(got) - SCALE.index("AA-")) <= 1, got
 
 
 def test_scorecard_more_debt_never_scores_higher():
@@ -53,17 +77,18 @@ def test_missing_metric_excluded_not_scored():
     for y in f.values():
         y.values["dispatches_tons"] = None
     s = scorecard(ratios(f), load_config())
-    assert s["coverage"] == 0.9
+    assert s["coverage"] == 0.95
 
 
 def test_notches():
     assert apply_notches("A", 1) == "A+" and apply_notches("A", -2) == "BBB+" and apply_notches("AAA", 3) == "AAA"
+    assert apply_notches("AA-", 3, ceiling="AA") == "AA"
 
 
 def test_number_guard():
     f = fin(); r = ratios(f); s = scorecard(r, load_config())
     ok = allowed_numbers(f, r, s)
-    text = "Revenue grew to PKR 62,000mn in 2024; EBITDA margin 22.3%, debt/EBITDA 2.07x, utilisation 72%. Capacity 7.5mn tonnes."
+    text = "Revenue grew to PKR 62,000mn in 2024; FCFO 11,300, FCFO / Debt Servicing 1.77x, payback 2.53 years, leveraging 35.9%, utilisation 72%. Capacity 7.5mn tonnes."
     assert unsupported_numbers(text, ok) == []
     assert unsupported_numbers("Margins should reach 31.4% by 2026.", ok) == ["2026", "31.4"]
 

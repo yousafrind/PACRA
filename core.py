@@ -20,6 +20,7 @@ FIELDS = {
     "cash": "Cash and bank balances",
     "inventory": "Stock-in-trade + stores and spares",
     "trade_receivables": "Trade debts",
+    "trade_payables": "Trade and other payables",
     "total_liabilities": "Total liabilities (non-current + current)",
     "current_liabilities": "Total current liabilities",
     "short_term_borrowings": "Short-term borrowings / running finance",
@@ -28,6 +29,7 @@ FIELDS = {
     "lease_liabilities": "Lease liabilities (total)",
     "total_equity": "Total equity",
     "cfo": "Net cash from operating activities",
+    "taxes_paid": "Income tax paid (cash flow statement, positive number)",
     "capex": "Capital expenditure (positive number)",
     "dividends_paid": "Dividends paid (positive number)",
     "installed_capacity_tons": "Installed clinker/cement capacity, tonnes per year",
@@ -35,7 +37,7 @@ FIELDS = {
 }
 REQUIRED = ["revenue", "operating_profit", "depreciation_amortization", "finance_cost", "net_profit",
             "total_assets", "current_assets", "total_liabilities", "current_liabilities", "total_equity",
-            "long_term_debt", "short_term_borrowings", "cfo"]
+            "long_term_debt", "short_term_borrowings", "cfo", "taxes_paid"]
 
 
 class YearFinancials(BaseModel):
@@ -86,6 +88,27 @@ def _div(a, b):
     return None if a is None or not b else a / b
 
 
+# PACRA metric names -> how this prototype computes them. "confirmed" = formula stated in PACRA
+# rating reports; "proxy" = PACRA names the metric but publishes no formula; ours is an approximation.
+DEFINITIONS = {
+    "operating_margin": ("Operating Margin", "Operating profit / Sales", "confirmed"),
+    "ebitda_margin": ("EBITDA Margin", "(Operating profit + D&A) / Sales", "confirmed"),
+    "roce": ("Return on Capital Employed", "(PBT + Finance cost) / (Equity + Total borrowings)", "proxy"),
+    "fcfo": ("Free Cash Flows from Operations (FCFO)", "EBITDA − Income tax paid", "proxy"),
+    "fcfo_to_finance_cost": ("FCFO / Finance cost", "FCFO / Finance cost", "confirmed"),
+    "fcfo_to_debt_service": ("FCFO / Debt Servicing", "FCFO / (Finance cost + CMLTB + Excess STB)", "confirmed"),
+    "excess_stb": ("Excess STB", "max(0, Short-term borrowings − (Inventory + Trade debts))", "proxy"),
+    "debt_payback": ("Debt Payback (years)", "Total borrowings / FCFO", "proxy"),
+    "leveraging": ("Leveraging", "Total borrowings / (Total borrowings + Equity)", "confirmed"),
+    "short_term_trade_leverage": ("Short-term Trade Leveraging", "Short-term borrowings / (Inventory + Trade debts)", "proxy"),
+    "gross_cash_cycle": ("Gross Cash Cycle (days)", "Inventory days + Receivable days (year-end balances)", "proxy"),
+    "net_cash_cycle": ("Net Cash Cycle (days)", "Gross cash cycle − Payable days (year-end balances)", "proxy"),
+    "current_ratio": ("Current Ratio", "Current assets / Current liabilities", "confirmed"),
+    "capacity_utilization": ("Capacity utilisation", "Dispatches / Installed capacity", "confirmed"),
+}
+PCT_KEYS = ("margin", "growth", "utilization", "leveraging", "trade_leverage", "roce")
+
+
 def ratios(fin: dict[int, YearFinancials]) -> dict[int, dict[str, float | None]]:
     out, prev = {}, None
     for yr in sorted(fin):
@@ -93,22 +116,36 @@ def ratios(fin: dict[int, YearFinancials]) -> dict[int, dict[str, float | None]]
         g = lambda k: v.get(k) or 0.0
         ebitda = None if v.get("operating_profit") is None else g("operating_profit") + g("depreciation_amortization")
         debt = g("short_term_borrowings") + g("long_term_debt") + g("lease_liabilities")
+        fcfo = None if ebitda is None or v.get("taxes_paid") is None else ebitda - g("taxes_paid")
+        trade_assets = g("inventory") + g("trade_receivables")
+        excess_stb = max(0.0, g("short_term_borrowings") - trade_assets)
+        cogs = None if v.get("revenue") is None or v.get("gross_profit") is None else v["revenue"] - v["gross_profit"]
+        inv_d, rec_d, pay_d = (_div(g("inventory") * 365, cogs), _div(g("trade_receivables") * 365, v.get("revenue")),
+                               _div(g("trade_payables") * 365, cogs))
+        gross_cc = None if inv_d is None or rec_d is None else inv_d + rec_d
         out[yr] = {
             "revenue": v.get("revenue"),
             "ebitda": ebitda,
+            "fcfo": fcfo,
             "total_debt": debt,
             "revenue_growth": _div(None if prev is None or v.get("revenue") is None else v["revenue"] - prev, prev),
             "gross_margin": _div(v.get("gross_profit"), v.get("revenue")),
+            "operating_margin": _div(v.get("operating_profit"), v.get("revenue")),
             "ebitda_margin": _div(ebitda, v.get("revenue")),
             "net_margin": _div(v.get("net_profit"), v.get("revenue")),
-            "debt_to_ebitda": _div(debt, ebitda),
-            "gearing": _div(debt, debt + g("total_equity")),
+            "roce": _div(None if v.get("profit_before_tax") is None else g("profit_before_tax") + g("finance_cost"),
+                         debt + g("total_equity")),
             "interest_coverage": _div(ebitda, v.get("finance_cost")),
-            # ponytail: simple DSCR = EBITDA / (finance cost + current maturities); swap for PACRA's definition
-            "dscr": _div(ebitda, g("finance_cost") + g("current_portion_ltd")),
+            "fcfo_to_finance_cost": _div(fcfo, v.get("finance_cost")),
+            "excess_stb": excess_stb,
+            "fcfo_to_debt_service": _div(fcfo, g("finance_cost") + g("current_portion_ltd") + excess_stb),
+            # ponytail: negative/zero FCFO -> payback capped at 99y (scores worst) rather than undefined
+            "debt_payback": None if fcfo is None else (debt / fcfo if fcfo > 0 else 99.0),
+            "leveraging": _div(debt, debt + g("total_equity")),
+            "short_term_trade_leverage": _div(g("short_term_borrowings"), trade_assets),
+            "gross_cash_cycle": gross_cc,
+            "net_cash_cycle": None if gross_cc is None or pay_d is None else gross_cc - pay_d,
             "current_ratio": _div(v.get("current_assets"), v.get("current_liabilities")),
-            "cfo_to_debt": _div(v.get("cfo"), debt),
-            "fcf": None if v.get("cfo") is None else g("cfo") - g("capex") - g("dividends_paid"),
             "capacity_mtpa": _div(v.get("installed_capacity_tons"), 1e6),
             "capacity_utilization": _div(v.get("dispatches_tons"), v.get("installed_capacity_tons")),
         }
@@ -151,9 +188,9 @@ SCALE = ["AAA", "AA+", "AA", "AA-", "A+", "A", "A-", "BBB+", "BBB", "BBB-", "BB+
          "B+", "B", "B-", "CCC", "CC", "C"]
 
 
-def apply_notches(rating: str, notches: int) -> str:
-    """+1 notch = one step up the scale."""
-    i = min(max(SCALE.index(rating) - notches, 0), len(SCALE) - 1)
+def apply_notches(rating: str, notches: int, ceiling: str = "AAA") -> str:
+    """+1 notch = one step up the scale; never above the sector ceiling."""
+    i = min(max(SCALE.index(rating) - notches, SCALE.index(ceiling)), len(SCALE) - 1)
     return SCALE[i]
 
 
@@ -192,7 +229,7 @@ def allowed_numbers(fin: dict, rat: dict, score: dict) -> set[str]:
             if x is None:
                 continue
             vals.append(x)
-            if k.endswith(("margin", "growth", "gearing", "utilization", "to_debt")):
+            if k.endswith(PCT_KEYS):
                 vals.append(x * 100)
     for f in score["factors"]:
         if f["value"] is not None:

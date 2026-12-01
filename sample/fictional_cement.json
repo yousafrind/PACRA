@@ -29,7 +29,9 @@
     "capex": 7500,
     "dividends_paid": 800,
     "installed_capacity_tons": 7500000,
-    "dispatches_tons": 5600000
+    "dispatches_tons": 5600000,
+    "taxes_paid": 1600,
+    "trade_payables": 4100
    },
    "pages": {
     "installed_capacity_tons": 2,
@@ -55,7 +57,9 @@
     "cfo": 5,
     "capex": 5,
     "dividends_paid": 5,
-    "long_term_debt": 6
+    "long_term_debt": 6,
+    "trade_payables": 3,
+    "taxes_paid": 5
    }
   },
   {
@@ -85,7 +89,9 @@
     "capex": 5900,
     "dividends_paid": 1000,
     "installed_capacity_tons": 7500000,
-    "dispatches_tons": 5100000
+    "dispatches_tons": 5100000,
+    "taxes_paid": 2000,
+    "trade_payables": 4600
    },
    "pages": {
     "installed_capacity_tons": 2,
@@ -111,7 +117,9 @@
     "cfo": 5,
     "capex": 5,
     "dividends_paid": 5,
-    "long_term_debt": 6
+    "long_term_debt": 6,
+    "trade_payables": 3,
+    "taxes_paid": 5
    }
   },
   {
@@ -141,7 +149,9 @@
     "capex": 6800,
     "dividends_paid": 1500,
     "installed_capacity_tons": 7500000,
-    "dispatches_tons": 5400000
+    "dispatches_tons": 5400000,
+    "taxes_paid": 2500,
+    "trade_payables": 5200
    },
    "pages": {
     "installed_capacity_tons": 2,
@@ -167,7 +177,9 @@
     "cfo": 5,
     "capex": 5,
     "dividends_paid": 5,
-    "long_term_debt": 6
+    "long_term_debt": 6,
+    "trade_payables": 3,
+    "taxes_paid": 5
    }
   }
  ]

@@ -9,14 +9,14 @@ import streamlit as st
 from langgraph.types import Command
 
 import llm
-from core import FIELDS, YearFinancials, load_config
+from core import DEFINITIONS, FIELDS, PCT_KEYS, YearFinancials, apply_notches, load_config
 from graph import LABELS, build, fmt, render_memo, tables
 
 st.set_page_config(page_title="Credit Rating Analyst Assistant", layout="wide")
 
 SAMPLE = Path(__file__).parent / "sample"
 SAMPLE_REPORTS = [SAMPLE / "IndusRidge_AR2023.pdf", SAMPLE / "IndusRidge_AR2024.pdf"]  # oldest first
-SAMPLE_METH = SAMPLE / "Illustrative_Cement_Methodology.pdf"
+SAMPLE_METH = SAMPLE / "Prototype_Cement_Scorecard.pdf"
 NAVY = "#011753"
 st.markdown(f"""<style>
 html, body, [class*="css"] {{ font-family: Arial, Helvetica, sans-serif; }}
@@ -190,13 +190,16 @@ with t_src:
 
 with t_reg:
     st.markdown(f"### Scorecard regime — {sector_cfg['sector']}")
-    st.caption("Source: config/cement.yaml. Weights and thresholds are ILLUSTRATIVE placeholders, not PACRA's.")
+    st.markdown(f'<div class="cite">Structure and metric names: <b>{sector_cfg["methodology"]}</b>. '
+                "PACRA publishes no weights or thresholds, so these are the prototype's own, calibrated to PACRA's "
+                f"sector study. Sector ceiling: <b>{sector_cfg['ceiling']}</b> (cyclical sector). "
+                "Source file: config/cement.yaml.</div>", unsafe_allow_html=True)
 
     def bands(f):
         op = "≥" if f["higher_is_better"] else "≤"
-        pct = f["metric"].endswith(("margin", "utilization", "gearing"))
+        pct = f["metric"].endswith(PCT_KEYS)
         return " · ".join(f"{op}{t * 100:.0f}% → {sc}" if pct else f"{op}{t:g} → {sc}" for t, sc in f["bands"]) + " · else → 1"
-    st.dataframe(pd.DataFrame([{"Factor": f["name"], "Weight %": f["weight"],
+    st.dataframe(pd.DataFrame([{"Area": f["area"], "Factor": f["name"], "Weight %": f["weight"],
                                 "Basis": "Latest year" if f["basis"] == "latest" else "3-year average",
                                 "Better when": "Higher" if f["higher_is_better"] else "Lower",
                                 "Score bands (1–5)": bands(f)} for f in sector_cfg["factors"]]),
@@ -205,7 +208,15 @@ with t_reg:
     st.markdown('<div class="chips">' + "".join(f'<div class="chip">{r}<span>≥ {t}</span></div>'
                 for t, r in sector_cfg["rating_map"]) + "</div>", unsafe_allow_html=True)
     st.caption("Weighted score = Σ(weight × factor score) / Σ weights, rescaled 1–5 → 0–100. "
-               "Factors with missing data are excluded and reduce coverage. Analyst notching (±3) is applied after.")
+               "Factors with missing data are excluded and reduce coverage.")
+    st.markdown("### Qualitative areas (analyst)")
+    st.caption(f"{', '.join(sector_cfg['qualitative'])}: each −1 / 0 / +1 notch with a reason; "
+               f"net capped at ±3 notches and at the {sector_cfg['ceiling']} ceiling.")
+    st.markdown("### Metric definitions")
+    st.dataframe(pd.DataFrame([{"PACRA metric": n, "Prototype formula": fx, "Status": st_}
+                               for n, fx, st_ in DEFINITIONS.values()]), width="stretch", hide_index=True)
+    st.caption("confirmed = formula stated in PACRA rating reports · proxy = PACRA names the metric without a "
+               "published formula; confirm with PACRA.")
     st.markdown("### Methodology document")
     mp = s.get("methodology_path")
     if not mp:
@@ -245,8 +256,20 @@ if awaiting:
                 app().invoke(Command(resume={"analyst": analyst, "corrections": corrections}), cfg())
             st.rerun()
     else:
-        notches = st.slider("Qualitative notching (sponsor, governance, market position…)", -3, 3, 0)
-        reason = st.text_area("Reason (required if notching)")
-        if st.button("Approve draft", type="primary", disabled=not analyst or (notches != 0 and not reason)):
-            app().invoke(Command(resume={"analyst": analyst, "notches": notches, "reason": reason}), cfg())
+        st.caption("Qualitative assessment (PACRA areas): −1 / 0 / +1 notch each, reason required for any notch.")
+        q = {}
+        for area in sector_cfg["qualitative"]:
+            c1, c2 = st.columns([1, 4])
+            n = c1.selectbox(area, [0, 1, -1], format_func=lambda x: f"{x:+d}" if x else "0", key=f"q-{area}")
+            r = c2.text_input(f"{area} — reason", key=f"r-{area}", placeholder="e.g. strong sponsor support, board independence…")
+            q[area] = {"notch": n, "reason": r}
+        net = max(-3, min(3, sum(a["notch"] for a in q.values())))
+        missing = [a for a, v in q.items() if v["notch"] and not v["reason"].strip()]
+        st.markdown(f'<div class="cite">Net qualitative adjustment <b>{net:+d}</b> → indicative '
+                    f'<b>{apply_notches(s["score"]["rating"], net, sector_cfg["ceiling"])}</b> '
+                    f'(ceiling {sector_cfg["ceiling"]})</div>', unsafe_allow_html=True)
+        if missing:
+            st.caption("Reason needed for: " + ", ".join(missing))
+        if st.button("Approve draft", type="primary", disabled=not analyst or bool(missing)):
+            app().invoke(Command(resume={"analyst": analyst, "qualitative": q}), cfg())
             st.rerun()

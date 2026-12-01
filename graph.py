@@ -10,12 +10,14 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 import llm
-from core import (FIELDS, YearFinancials, allowed_numbers, apply_notches, load_config, merge_years, ratios,
+from core import (DEFINITIONS, FIELDS, PCT_KEYS, YearFinancials, allowed_numbers, apply_notches, load_config, merge_years, ratios,
                   retrieve, scorecard, unsupported_numbers, validate)
 
-LABELS = {"ebitda": "EBITDA", "ebitda_margin": "EBITDA margin", "debt_to_ebitda": "Debt / EBITDA", "dscr": "DSCR",
-          "cfo_to_debt": "CFO / debt", "fcf": "Free cash flow (after dividends)", "total_debt": "Total debt"}
-PCT = ("margin", "growth", "gearing", "utilization", "to_debt")
+LABELS = {k: v[0] for k, v in DEFINITIONS.items()} | {
+    "ebitda": "EBITDA", "total_debt": "Total borrowings", "interest_coverage": "EBITDA / Finance cost",
+    "capacity_mtpa": "Capacity (mtpa)"}
+PCT = PCT_KEYS
+TIMES = ("interest_coverage", "fcfo_to_finance_cost", "fcfo_to_debt_service", "current_ratio")
 
 
 def fmt(k, v):
@@ -25,8 +27,12 @@ def fmt(k, v):
         return f"{v * 100:.1f}%"
     if k.endswith("_tons"):
         return f"{v / 1e6:.1f}mn t"
-    if k in ("debt_to_ebitda", "interest_coverage", "dscr", "current_ratio", "capacity_mtpa"):
+    if k in TIMES:
+        return f"{v:.2f}x"
+    if k in ("debt_payback", "capacity_mtpa"):
         return f"{v:.2f}"
+    if k.endswith("cycle"):
+        return f"{v:.0f}"
     return f"{v:,.0f}"
 
 
@@ -46,6 +52,7 @@ class S(TypedDict, total=False):
     number_flags: list
     rerun: bool
     final_rating: str
+    qualitative: dict
     audit: list
     memo: str
 
@@ -85,7 +92,7 @@ def tables(s: S) -> dict:
     return {
         "financials_pkr_mn": {y: {k: fmt(k, v) for k, v in d["values"].items()} for y, d in s["financials"].items()},
         "ratios": {y: {k: fmt(k, v) for k, v in r.items()} for y, r in s["ratios"].items()},
-        "scorecard": [{"factor": f["name"], "basis": f["basis"], "value": fmt(f["metric"], f["value"]),
+        "scorecard": [{"area": f["area"], "factor": f["name"], "basis": f["basis"], "value": fmt(f["metric"], f["value"]),
                        "score_1_to_5": f["score"], "weight": f["weight"]} for f in s["score"]["factors"]],
         "indicative": {"score_0_100": f"{s['score']['score']:.1f}", "rating": s["score"]["rating"]},
         "validation_flags": s["flags"],
@@ -100,7 +107,8 @@ def draft(s: S):
 
 def review(s: S):
     d = interrupt({"rating": s["score"]["rating"], "flags": s["flags"], "number_flags": s["number_flags"]})
-    # d = {"analyst": str, "corrections": {year: {field: value}}, "notches": int, "reason": str}
+    # d = {"analyst": str, "corrections": {year: {field: value}},
+    #      "qualitative": {area: {"notch": -1|0|1, "reason": str}}}
     now = dt.datetime.now().isoformat(timespec="seconds")
     audit = list(s.get("audit", []))
     if d.get("corrections"):
@@ -113,11 +121,17 @@ def review(s: S):
                 fin[y]["values"][k] = v
                 fin[y]["pages"][k] = None   # analyst-entered, no PDF page
         return {"financials": fin, "audit": audit, "rerun": True}
-    n = int(d.get("notches", 0))
-    final = apply_notches(s["score"]["rating"], n)
-    audit.append({"time": now, "analyst": d["analyst"], "action": "qualitative notching",
-                  "detail": f"{s['score']['rating']} {n:+d} -> {final}. Reason: {d.get('reason') or '(none given)'}"})
-    return {"audit": audit, "final_rating": final, "rerun": False}
+    q = d.get("qualitative", {})
+    for area, a in q.items():
+        if a.get("notch"):
+            audit.append({"time": now, "analyst": d["analyst"], "action": f"qualitative · {area}",
+                          "detail": f"{a['notch']:+d} notch. {a.get('reason') or '(no reason)'}"})
+    n = max(-3, min(3, sum(int(a.get("notch", 0)) for a in q.values())))
+    ceiling = load_config(s.get("sector", "cement")).get("ceiling", "AAA")
+    final = apply_notches(s["score"]["rating"], n, ceiling)
+    audit.append({"time": now, "analyst": d["analyst"], "action": "approved",
+                  "detail": f"{s['score']['rating']} {n:+d} notch(es) -> {final} (sector ceiling {ceiling})"})
+    return {"audit": audit, "final_rating": final, "qualitative": q, "rerun": False}
 
 
 def finalize(s: S):
@@ -129,6 +143,7 @@ def render_memo(s: S) -> str:
     t = tables(s)
     L = [f"# Rating Committee Memo (DRAFT) — {s['company']}",
          f"_Sector: {s.get('sector', 'cement').title()} · Generated {dt.date.today()} · Figures in PKR mn_",
+         f"_Applicable criteria: {load_config(s.get('sector', 'cement'))['methodology']} · prototype weights, not PACRA's_",
          "",
          f"**Indicative quantitative band:** {s['score']['rating']} (score {s['score']['score']:.1f}/100, "
          f"data coverage {s['score']['coverage']:.0%})  ",
@@ -136,11 +151,17 @@ def render_memo(s: S) -> str:
          "",
          "> Model-assisted draft for analyst review. Not a rating opinion; the rating is assigned by the Rating Committee.",
          "", "## Key financials", "", "| | " + " | ".join(f"FY{y}" for y in years) + " |", "|---" * (len(years) + 1) + "|"]
-    for k in ["revenue", "ebitda", "ebitda_margin", "net_margin", "total_debt", "debt_to_ebitda", "gearing",
-              "interest_coverage", "dscr", "current_ratio", "cfo_to_debt", "fcf", "capacity_utilization"]:
+    for k in ["revenue", "revenue_growth", "gross_margin", "operating_margin", "ebitda_margin", "net_margin", "roce",
+              "ebitda", "fcfo", "interest_coverage", "fcfo_to_finance_cost", "fcfo_to_debt_service", "debt_payback",
+              "total_debt", "leveraging", "short_term_trade_leverage", "gross_cash_cycle", "net_cash_cycle",
+              "current_ratio", "capacity_utilization"]:
         L.append(f"| {LABELS.get(k, k.replace('_', ' ').capitalize())} | " + " | ".join(t["ratios"][y][k] for y in years) + " |")
-    L += ["", "## Scorecard", "", "| Factor | Basis | Value | Score (1–5) | Weight |", "|---|---|---|---|---|"]
-    L += [f"| {f['factor']} | {f['basis']} | {f['value']} | {f['score_1_to_5'] or 'n/a'} | {f['weight']} |" for f in t["scorecard"]]
+    L += ["", "## Scorecard", "", "| Area | Factor | Basis | Value | Score (1–5) | Weight |", "|---|---|---|---|---|---|"]
+    L += [f"| {f['area']} | {f['factor']} | {f['basis']} | {f['value']} | {f['score_1_to_5'] or 'n/a'} | {f['weight']} |"
+          for f in t["scorecard"]]
+    if s.get("qualitative"):
+        L += ["", "## Qualitative assessment", "", "| Area | Notch | Reason |", "|---|---|---|"]
+        L += [f"| {a} | {v.get('notch', 0):+d} | {v.get('reason') or '—'} |" for a, v in s["qualitative"].items()]
     L += ["", s.get("narrative", "")]
     if s.get("excerpts"):
         L += ["", "## Methodology references", ""] + [f"- p. {e['page']}" for e in s["excerpts"]]
@@ -184,5 +205,5 @@ if __name__ == "__main__":
     app, cfg = build(), {"configurable": {"thread_id": "cli"}}
     out = app.invoke(inp, cfg)
     print("Indicative:", out["__interrupt__"][0].value["rating"], "| flags:", len(out["__interrupt__"][0].value["flags"]))
-    out = app.invoke(Command(resume={"analyst": "cli", "notches": 0, "reason": "CLI run, no adjustment"}), cfg)
+    out = app.invoke(Command(resume={"analyst": "cli", "qualitative": {}}), cfg)
     print(out["memo"])
