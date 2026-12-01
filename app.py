@@ -71,32 +71,52 @@ with st.sidebar:
         reports = st.file_uploader("Annual reports (PDF) — oldest first", type="pdf", accept_multiple_files=True)
         consolidated = st.checkbox("Use consolidated statements", False)
     meth = st.file_uploader("Rating methodology (PDF, optional)", type="pdf")
-    if mode.startswith("Fictional"):
-        st.caption("Default documents: " + ", ".join(p.name for p in SAMPLE_REPORTS) +
-                   (" + your methodology" if meth else f", {SAMPLE_METH.name}") +
-                   ". View them in the Source reports and Rating regime tabs after running.")
-    if st.button("Run analysis", type="primary", width="stretch",
-                 disabled=not company or (mode.startswith("Upload") and not reports)):
-        tmp = Path(tempfile.mkdtemp())
+    tmp = Path(st.session_state.setdefault("tmp", tempfile.mkdtemp()))
 
-        def save(f):
-            p = tmp / f.name
-            p.write_bytes(f.getvalue())
-            return str(p)
-        inp = {"company": company, "methodology_path": save(meth) if meth else None}
-        if mode.startswith("Fictional"):
+    def save(f):
+        p = tmp / f.name
+        p.write_bytes(f.getvalue())
+        return str(p)
+    sample = mode.startswith("Fictional")
+    report_paths = [str(p) for p in SAMPLE_REPORTS] if sample else [save(f) for f in reports or []]
+    meth_path = save(meth) if meth else (str(SAMPLE_METH) if sample else None)
+    if sample:
+        st.caption("Default documents loaded. Open the **Documents** tab to read them.")
+    if st.button("Run analysis", type="primary", width="stretch", disabled=not company or not report_paths):
+        inp = {"company": company, "methodology_path": meth_path, "pdf_paths": report_paths}
+        if sample:
             d = json.loads((SAMPLE / "fictional_cement.json").read_text())
             inp["financials"] = {y["year"]: YearFinancials(**y).model_dump() for y in d["years"]}
-            inp["pdf_paths"] = [str(p) for p in SAMPLE_REPORTS]
-            inp["methodology_path"] = inp["methodology_path"] or str(SAMPLE_METH)
         else:
-            inp |= {"pdf_paths": [save(f) for f in reports], "consolidated": consolidated}
+            inp["consolidated"] = consolidated
         st.session_state["thread"] = str(uuid.uuid4())
         with st.spinner("Extracting, validating, scoring, drafting…"):
             app().invoke(inp, cfg())
 
+def doc_viewer(docs: dict, key: str):
+    if not docs:
+        st.info("No documents yet. Upload annual reports or a methodology in the sidebar.")
+        return
+    c1, c2 = st.columns([3, 1])
+    name = c1.selectbox("Document", list(docs), key=f"{key}-doc")
+    path = docs[name]
+    pg = c2.number_input(f"Page (of {llm.page_count(path)})", 1, llm.page_count(path), 1, key=f"{key}-pg-{name}")
+    show_page(path, pg)
+    st.download_button(f"Download {Path(path).name}", Path(path).read_bytes(), file_name=Path(path).name, key=f"{key}-dl")
+
+
+def doc_list(reports, methodology):
+    d = {f"Annual report · {Path(p).name}": p for p in reports}
+    if methodology:
+        d[f"Rating methodology · {Path(methodology).name}"] = methodology
+    return d
+
+
 if "thread" not in st.session_state:
-    st.info("Choose an input in the sidebar and press **Run analysis**.")
+    (t_docs,) = st.tabs(["Documents"])
+    with t_docs:
+        st.caption("Documents that will be used when you press **Run analysis**.")
+        doc_viewer(doc_list(report_paths, meth_path), "pre")
     st.stop()
 
 snap = app().get_state(cfg())
@@ -113,8 +133,12 @@ st.markdown(f"""<div class="tiles">
 <div class="tile"><div class="lbl">Data flags</div><div class="val">{len(s['flags'])}</div><div class="sub">data coverage {s['score']['coverage']:.0%}</div></div>
 </div>""", unsafe_allow_html=True)
 
-t_memo, t_fin, t_score, t_src, t_reg, t_flags = st.tabs(
-    ["Memo", "Financials", "Ratios & scorecard", "Source reports", "Rating regime", f"Flags ({len(s['flags'])})"])
+t_docs, t_memo, t_fin, t_score, t_src, t_reg, t_flags = st.tabs(
+    ["Documents", "Memo", "Financials", "Ratios & scorecard", "Source reports", "Rating regime", f"Flags ({len(s['flags'])})"])
+
+with t_docs:
+    st.caption("Documents used in this analysis.")
+    doc_viewer(doc_list(s.get("pdf_paths") or [], s.get("methodology_path")), "post")
 
 with t_memo:
     memo = s.get("memo") or render_memo(s)
