@@ -92,3 +92,12 @@ def test_extract_normalises_units(monkeypatch, tmp_path):
     (y,), flags = llm.extract(pdf)
     assert y.values["revenue"] == 62_000 and y.values["capex"] == 6_800 and y.values["dispatches_tons"] == 5_400_000
     assert y.pages["revenue"] == 2 and y.values["cash"] is None and flags == []
+
+
+def test_narrative_skips_thinking_blocks(monkeypatch):
+    import types, llm
+    blocks = [types.SimpleNamespace(type="thinking", thinking="..."), types.SimpleNamespace(type="text", text="### Business profile")]
+    client = types.SimpleNamespace(messages=types.SimpleNamespace(create=lambda **k: types.SimpleNamespace(content=blocks)))
+    monkeypatch.setattr(llm, "_client", lambda: client)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    assert llm.narrative("Co", {}, []) == "### Business profile"

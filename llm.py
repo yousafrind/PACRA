@@ -95,4 +95,4 @@ def narrative(company: str, tables: dict, excerpts: list[dict]) -> str:
         model=MODEL, max_tokens=3000, system=NARRATIVE_SYSTEM,
         messages=[{"role": "user", "content": f"Company: {company}\n\nDATA:\n{json.dumps(tables, indent=1, default=str)}\n\n"
                    "METHODOLOGY EXCERPTS:\n" + "\n\n".join(f"[p. {e['page']}]\n{e['text']}" for e in excerpts)}])
-    return msg.content[0].text
+    return "".join(b.text for b in msg.content if b.type == "text")  # skip thinking blocks
