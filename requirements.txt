@@ -1,0 +1,9 @@
+langgraph>=1.2
+anthropic>=2.0
+pymupdf>=1.24
+streamlit>=1.50
+pydantic>=2
+pyyaml
+pandas
+pytest
+python-dotenv
