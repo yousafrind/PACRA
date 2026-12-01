@@ -23,7 +23,7 @@ cp .env.example .env        # then put your ANTHROPIC_API_KEY in .env (needed fo
 streamlit run app.py
 ```
 
-- **No API key:** choose *Fictional sample company* in the sidebar. The whole flow works except the narrative.
+- **No API key:** choose *Fictional sample company* in the sidebar. The whole flow works except the narrative. Sample mode loads default documents from `sample/`: two fictional annual reports (`IndusRidge_AR2023.pdf`, `IndusRidge_AR2024.pdf`) and `Illustrative_Cement_Methodology.pdf`, which documents the scorecard regime. All three can be viewed in the app. Regenerate them with `python sample/make_samples.py` after editing the sample JSON or `config/cement.yaml`.
 - **Real data:** choose *Upload annual reports* and add two or three years of reports, **oldest first**. Each report also contains the prior year's comparatives, so two reports give you three to four years. Optionally add the cement or corporate methodology PDF from pacra.com.
 - **Command line:** `python graph.py sample/fictional_cement.json` or `python graph.py "Lucky Cement" ar2023.pdf ar2024.pdf --methodology meth.pdf`
 - **Tests:** `pytest -q` (10 tests: ratios and scorecard hand-checked, validation flags, unit normalisation, number guard)

@@ -14,6 +14,9 @@ from graph import LABELS, build, fmt, render_memo, tables
 
 st.set_page_config(page_title="Credit Rating Analyst Assistant", layout="wide")
 
+SAMPLE = Path(__file__).parent / "sample"
+SAMPLE_REPORTS = [SAMPLE / "IndusRidge_AR2023.pdf", SAMPLE / "IndusRidge_AR2024.pdf"]  # oldest first
+SAMPLE_METH = SAMPLE / "Illustrative_Cement_Methodology.pdf"
 NAVY = "#011753"
 st.markdown(f"""<style>
 html, body, [class*="css"] {{ font-family: Arial, Helvetica, sans-serif; }}
@@ -68,6 +71,10 @@ with st.sidebar:
         reports = st.file_uploader("Annual reports (PDF) — oldest first", type="pdf", accept_multiple_files=True)
         consolidated = st.checkbox("Use consolidated statements", False)
     meth = st.file_uploader("Rating methodology (PDF, optional)", type="pdf")
+    if mode.startswith("Fictional"):
+        st.caption("Default documents: " + ", ".join(p.name for p in SAMPLE_REPORTS) +
+                   (" + your methodology" if meth else f", {SAMPLE_METH.name}") +
+                   ". View them in the Source reports and Rating regime tabs after running.")
     if st.button("Run analysis", type="primary", width="stretch",
                  disabled=not company or (mode.startswith("Upload") and not reports)):
         tmp = Path(tempfile.mkdtemp())
@@ -78,8 +85,10 @@ with st.sidebar:
             return str(p)
         inp = {"company": company, "methodology_path": save(meth) if meth else None}
         if mode.startswith("Fictional"):
-            d = json.loads((Path(__file__).parent / "sample/fictional_cement.json").read_text())
+            d = json.loads((SAMPLE / "fictional_cement.json").read_text())
             inp["financials"] = {y["year"]: YearFinancials(**y).model_dump() for y in d["years"]}
+            inp["pdf_paths"] = [str(p) for p in SAMPLE_REPORTS]
+            inp["methodology_path"] = inp["methodology_path"] or str(SAMPLE_METH)
         else:
             inp |= {"pdf_paths": [save(f) for f in reports], "consolidated": consolidated}
         st.session_state["thread"] = str(uuid.uuid4())
@@ -128,7 +137,7 @@ with t_score:
 
 with t_src:
     if not paths:
-        st.info("The fictional sample has no source PDFs. Upload annual reports to trace every figure to its page.")
+        st.info("No source PDFs for this analysis.")
     else:
         how = st.radio("View", ["Trace a figure", "Browse a report"], horizontal=True)
         if how == "Trace a figure":
