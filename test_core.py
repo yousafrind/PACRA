@@ -101,3 +101,15 @@ def test_narrative_skips_thinking_blocks(monkeypatch):
     monkeypatch.setattr(llm, "_client", lambda: client)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     assert llm.narrative("Co", {}, []) == "### Business profile"
+
+
+def test_trace_figure_highlights_printed_value(tmp_path):
+    """A PKR-mn figure is found on the page whether the report prints Rupees, '000 or mn."""
+    import pymupdf, llm
+    pdf = tmp_path / "ar.pdf"
+    doc = pymupdf.open()
+    doc.new_page().insert_text((50, 80), "Net sales   62,000,000   (6,800,000)")
+    doc.save(pdf)
+    assert llm.page_png(pdf, 1, llm.printed_forms(62_000))[1] >= 1
+    assert llm.page_png(pdf, 1, llm.printed_forms(-6_800))[1] >= 1
+    assert llm.page_png(pdf, 1, llm.printed_forms(12_345))[1] == 0

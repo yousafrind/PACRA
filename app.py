@@ -8,10 +8,40 @@ import pandas as pd
 import streamlit as st
 from langgraph.types import Command
 
-from core import FIELDS, YearFinancials
+import llm
+from core import FIELDS, YearFinancials, load_config
 from graph import LABELS, build, fmt, render_memo, tables
 
 st.set_page_config(page_title="Credit Rating Analyst Assistant", layout="wide")
+
+NAVY = "#011753"
+st.markdown(f"""<style>
+html, body, [class*="css"] {{ font-family: Arial, Helvetica, sans-serif; }}
+.block-container {{ padding-top: 1.2rem; }}
+.topbar {{ background:{NAVY}; color:#fff; padding:18px 26px; border-radius:2px; margin-bottom:18px; }}
+.topbar h1 {{ color:#fff !important; font-size:1.45rem; font-weight:600; margin:0; letter-spacing:.3px; }}
+.topbar p {{ color:rgba(255,255,255,.7); margin:4px 0 0; font-size:.85rem; }}
+h2, h3 {{ color:{NAVY} !important; font-weight:600 !important; }}
+.tiles {{ display:flex; gap:14px; margin:4px 0 18px; flex-wrap:wrap; }}
+.tile {{ background:#F5F5F5; border:1px solid #EEE; padding:14px 18px; min-width:170px; }}
+.tile .lbl {{ color:#666; font-size:.72rem; text-transform:uppercase; letter-spacing:1px; }}
+.tile .val {{ color:{NAVY}; font-size:2rem; font-weight:700; line-height:1.2; }}
+.tile .sub {{ color:#555; font-size:.8rem; }}
+.chips {{ display:flex; flex-wrap:wrap; gap:6px; }}
+.chip {{ background:#EEE; color:{NAVY}; padding:6px 10px; font-weight:700; font-size:.85rem; text-align:center; }}
+.chip span {{ display:block; color:#666; font-weight:400; font-size:.7rem; }}
+[data-testid="stMarkdownContainer"] h1 {{ font-size:1.55rem; color:{NAVY}; font-weight:700; }}
+[data-testid="stMarkdownContainer"] h2 {{ font-size:1.2rem; border-bottom:1px solid #EEE; padding-bottom:4px; }}
+[data-testid="stMarkdownContainer"] h3 {{ font-size:1.02rem; }}
+.stButton button, .stDownloadButton button {{ border-radius:2px; text-transform:uppercase; letter-spacing:.8px; font-size:.78rem; font-weight:600; }}
+.stButton button[kind="primary"] {{ background:{NAVY}; border-color:{NAVY}; }}
+[data-testid="stSidebar"] {{ background:#F5F5F5; border-right:1px solid #EEE; }}
+.cite {{ border-left:3px solid {NAVY}; background:#F5F5F5; padding:8px 12px; margin:6px 0 10px; color:#333; font-size:.9rem; }}
+</style>""", unsafe_allow_html=True)
+
+st.markdown('<div class="topbar"><h1>Credit Rating Analyst Assistant</h1>'
+            '<p>Cement sector · Prototype · Model-assisted draft for analyst review, not a rating opinion</p></div>',
+            unsafe_allow_html=True)
 
 
 @st.cache_resource
@@ -23,17 +53,25 @@ def cfg():
     return {"configurable": {"thread_id": st.session_state["thread"]}}
 
 
+def show_page(path, page, needles=()):
+    png, hits = llm.page_png(path, page, list(needles))
+    st.image(png, width="stretch")
+    return hits
+
+
 with st.sidebar:
-    st.header("New analysis")
+    st.markdown("### New analysis")
     mode = st.radio("Input", ["Fictional sample company", "Upload annual reports"])
     company = st.text_input("Company", "Indus Ridge Cement Ltd (fictional)" if mode.startswith("Fictional") else "")
-    reports = meth = None
+    reports, consolidated = None, False
     if mode.startswith("Upload"):
-        reports = st.file_uploader("Annual report PDFs — oldest first", type="pdf", accept_multiple_files=True)
+        reports = st.file_uploader("Annual reports (PDF) — oldest first", type="pdf", accept_multiple_files=True)
         consolidated = st.checkbox("Use consolidated statements", False)
-    meth = st.file_uploader("Sector methodology PDF (optional)", type="pdf")
-    if st.button("Run", type="primary", disabled=not company or (mode.startswith("Upload") and not reports)):
+    meth = st.file_uploader("Rating methodology (PDF, optional)", type="pdf")
+    if st.button("Run analysis", type="primary", width="stretch",
+                 disabled=not company or (mode.startswith("Upload") and not reports)):
         tmp = Path(tempfile.mkdtemp())
+
         def save(f):
             p = tmp / f.name
             p.write_bytes(f.getvalue())
@@ -48,46 +86,106 @@ with st.sidebar:
         with st.spinner("Extracting, validating, scoring, drafting…"):
             app().invoke(inp, cfg())
 
-st.title("Credit Rating Analyst Assistant — Cement (prototype)")
-st.caption("Model-assisted draft for analyst review. Scorecard weights are illustrative, not PACRA's.")
-
 if "thread" not in st.session_state:
-    st.info("Pick an input in the sidebar and press Run.")
+    st.info("Choose an input in the sidebar and press **Run analysis**.")
     st.stop()
 
 snap = app().get_state(cfg())
 s = snap.values
 awaiting = "review" in snap.next
 years = sorted(int(y) for y in s["financials"])
+sector_cfg = load_config(s.get("sector", "cement"))
+paths = {Path(p).name: p for p in s.get("pdf_paths") or []}
 
-c1, c2, c3 = st.columns(3)
-c1.metric("Indicative quantitative band", s["score"]["rating"], f"score {s['score']['score']:.1f}/100", delta_color="off")
-c2.metric("Data flags", len(s["flags"]))
-c3.metric("Analyst-adjusted", s.get("final_rating", "pending review"))
+st.markdown(f"""<div class="tiles">
+<div class="tile"><div class="lbl">Company</div><div class="sub" style="font-size:1rem;color:{NAVY};font-weight:600;margin-top:8px">{s['company']}</div><div class="sub">FY{years[0]}–FY{years[-1]}</div></div>
+<div class="tile"><div class="lbl">Indicative band</div><div class="val">{s['score']['rating']}</div><div class="sub">score {s['score']['score']:.1f} / 100</div></div>
+<div class="tile"><div class="lbl">Analyst-adjusted</div><div class="val">{s.get('final_rating', '—')}</div><div class="sub">{'approved' if s.get('final_rating') else 'pending review'}</div></div>
+<div class="tile"><div class="lbl">Data flags</div><div class="val">{len(s['flags'])}</div><div class="sub">data coverage {s['score']['coverage']:.0%}</div></div>
+</div>""", unsafe_allow_html=True)
 
-t_fin, t_score, t_flags, t_memo = st.tabs(["Financials (editable)", "Ratios & scorecard", "Flags", "Memo"])
+t_memo, t_fin, t_score, t_src, t_reg, t_flags = st.tabs(
+    ["Memo", "Financials", "Ratios & scorecard", "Source reports", "Rating regime", f"Flags ({len(s['flags'])})"])
+
+with t_memo:
+    memo = s.get("memo") or render_memo(s)
+    st.markdown(memo)
+    st.download_button("Download memo (.md)", memo, file_name=f"{s['company']}_memo.md")
 
 with t_fin:
     orig = pd.DataFrame({f"FY{y}": s["financials"][y]["values"] for y in years}).reindex(list(FIELDS))
-    st.caption("PKR mn (volumes in tonnes). Edit a cell to correct an extraction error; corrections are logged.")
+    st.caption("PKR mn (volumes in tonnes). Edit a cell to correct an extraction error; corrections are logged. "
+               "Use **Source reports** to see where each figure came from.")
     edited = st.data_editor(orig, disabled=not awaiting, width="stretch", height=880)
-    with st.expander("Source page for each figure"):
-        st.dataframe(pd.DataFrame({f"FY{y}": s["financials"][y].get("pages", {}) for y in years}).reindex(list(FIELDS)),
-                     width="stretch")
-        st.caption("Sources: " + ", ".join(sorted({s["financials"][y]["source"] for y in years})))
 
 with t_score:
     t = tables(s)
-    st.subheader("Ratios")
+    st.markdown("### Ratios")
     st.dataframe(pd.DataFrame(t["ratios"]).rename(index=lambda k: LABELS.get(k, k.replace("_", " ").capitalize()))
                  .rename(columns=lambda y: f"FY{y}"), width="stretch")
-    st.subheader("Scorecard")
+    st.markdown("### Scorecard result")
     st.dataframe(pd.DataFrame(t["scorecard"]), width="stretch", hide_index=True)
-    if s.get("excerpts"):
-        st.subheader("Methodology passages retrieved")
-        for e in s["excerpts"]:
-            with st.expander(f"Page {e['page']}"):
-                st.text(e["text"])
+
+with t_src:
+    if not paths:
+        st.info("The fictional sample has no source PDFs. Upload annual reports to trace every figure to its page.")
+    else:
+        how = st.radio("View", ["Trace a figure", "Browse a report"], horizontal=True)
+        if how == "Trace a figure":
+            c1, c2 = st.columns(2)
+            y = c1.selectbox("Year", years[::-1], format_func=lambda y: f"FY{y}")
+            k = c2.selectbox("Line item", list(FIELDS), format_func=lambda k: FIELDS[k])
+            rec = s["financials"][y]
+            v, pg, src = rec["values"].get(k), rec.get("pages", {}).get(k), rec["source"]
+            if v is None or pg is None or src not in paths:
+                st.warning(f"FY{y} · {FIELDS[k]}: " + ("not extracted." if v is None else
+                           "no page citation (entered by the analyst or not cited by extraction)."))
+            else:
+                st.markdown(f'<div class="cite"><b>FY{y} · {FIELDS[k]}</b> = {fmt(k, v)} '
+                            f'{"" if k.endswith("_tons") else "PKR mn"} — <b>{src}</b>, page {pg}</div>',
+                            unsafe_allow_html=True)
+                needles = [f"{v:,.0f}"] if k.endswith("_tons") else llm.printed_forms(v)
+                if not show_page(paths[src], pg, needles):
+                    st.caption("Exact figure not found in the page text (rounding or layout) — check the page visually.")
+        else:
+            c1, c2 = st.columns([3, 1])
+            name = c1.selectbox("Report", list(paths))
+            pg = c2.number_input("Page", 1, llm.page_count(paths[name]), 1)
+            show_page(paths[name], pg)
+        for name, p in paths.items():
+            st.download_button(f"Download {name}", Path(p).read_bytes(), file_name=name, key=f"dl-{name}")
+
+with t_reg:
+    st.markdown(f"### Scorecard regime — {sector_cfg['sector']}")
+    st.caption("Source: config/cement.yaml. Weights and thresholds are ILLUSTRATIVE placeholders, not PACRA's.")
+
+    def bands(f):
+        op = "≥" if f["higher_is_better"] else "≤"
+        pct = f["metric"].endswith(("margin", "utilization", "gearing"))
+        return " · ".join(f"{op}{t * 100:.0f}% → {sc}" if pct else f"{op}{t:g} → {sc}" for t, sc in f["bands"]) + " · else → 1"
+    st.dataframe(pd.DataFrame([{"Factor": f["name"], "Weight %": f["weight"],
+                                "Basis": "Latest year" if f["basis"] == "latest" else "3-year average",
+                                "Better when": "Higher" if f["higher_is_better"] else "Lower",
+                                "Score bands (1–5)": bands(f)} for f in sector_cfg["factors"]]),
+                 width="stretch", hide_index=True)
+    st.markdown("### Score → indicative band")
+    st.markdown('<div class="chips">' + "".join(f'<div class="chip">{r}<span>≥ {t}</span></div>'
+                for t, r in sector_cfg["rating_map"]) + "</div>", unsafe_allow_html=True)
+    st.caption("Weighted score = Σ(weight × factor score) / Σ weights, rescaled 1–5 → 0–100. "
+               "Factors with missing data are excluded and reduce coverage. Analyst notching (±3) is applied after.")
+    st.markdown("### Methodology document")
+    mp = s.get("methodology_path")
+    if not mp:
+        st.info("No methodology PDF uploaded. Add one in the sidebar to see the passages used in the memo.")
+    else:
+        used = [e["page"] for e in s.get("excerpts", [])]
+        c1, c2 = st.columns([3, 1])
+        pick = c1.radio("Pages used in the memo", used or ["—"], horizontal=True, format_func=lambda p: f"p. {p}")
+        other = c2.number_input("Or any page", 0, llm.page_count(mp), 0, help="0 = use the selection on the left")
+        page = other or (pick if used else 1)
+        st.caption(f"{Path(mp).name} · page {page} · retrieval terms highlighted")
+        show_page(mp, page, sector_cfg["methodology_terms"])
+        st.download_button(f"Download {Path(mp).name}", Path(mp).read_bytes(), file_name=Path(mp).name)
 
 with t_flags:
     for f in s["flags"]:
@@ -97,14 +195,9 @@ with t_flags:
     if not s["flags"] and not s.get("number_flags"):
         st.success("No validation flags.")
 
-with t_memo:
-    memo = s.get("memo") or render_memo(s)
-    st.markdown(memo)
-    st.download_button("Download memo (.md)", memo, file_name=f"{s['company']}_memo.md")
-
 if awaiting:
     st.divider()
-    st.subheader("Analyst review")
+    st.markdown("### Analyst review")
     analyst = st.text_input("Analyst name")
     corrections = {}
     for col in edited.columns:

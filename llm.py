@@ -23,6 +23,32 @@ def pdf_pages(path) -> list[str]:
         return [p.get_text() for p in doc]
 
 
+def printed_forms(v: float) -> list[str]:
+    """How a PKR-mn figure may be printed in the report (Rupees / '000 / mn), incl. brackets for negatives."""
+    out = []
+    for m in (1e-6, 1e-3, 1.0):
+        s = f"{abs(v) / m:,.0f}"
+        out += [f"({s})", s] if v < 0 else [s]
+    return out
+
+
+def page_png(path, page_no: int, needles: list[str] = (), zoom: float = 1.6) -> tuple[bytes, int]:
+    """Render a 1-based page to PNG, highlighting every occurrence of the needles. Returns (png, hits)."""
+    with pymupdf.open(path) as doc:
+        page = doc[page_no - 1]
+        hits = 0
+        for n in needles:
+            for r in page.search_for(n):
+                page.add_highlight_annot(r)
+                hits += 1
+        return page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), annots=True).tobytes("png"), hits
+
+
+def page_count(path) -> int:
+    with pymupdf.open(path) as doc:
+        return len(doc)
+
+
 def _client():
     return anthropic.Anthropic()  # reads ANTHROPIC_API_KEY
 

@@ -16,6 +16,8 @@ The analyst corrects any figures, sets the qualitative notching, and approves th
 ## Run it
 
 ```bash
+python -m venv .venv
+source .venv/bin/activate            # Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 cp .env.example .env        # then put your ANTHROPIC_API_KEY in .env (needed for PDF extraction and the memo narrative)
 streamlit run app.py
@@ -26,6 +28,13 @@ streamlit run app.py
 - **Command line:** `python graph.py sample/fictional_cement.json` or `python graph.py "Lucky Cement" ar2023.pdf ar2024.pdf --methodology meth.pdf`
 - **Tests:** `pytest -q` (10 tests: ratios and scorecard hand-checked, validation flags, unit normalisation, number guard)
 - **Model:** set `PACRA_MODEL` in `.env` to change it (default `claude-sonnet-5-5`). `.env` is git-ignored, so never commit your key.
+
+## Transparency views
+
+- **Source reports:** pick a year and a line item to open the exact page of the uploaded annual report it came from, with the figure highlighted. You can also browse any report page by page and download the original PDFs.
+- **Rating regime:** shows the scorecard actually used (factors, weights, basis, score bands, and the score-to-band map) and the uploaded methodology PDF. It opens on the pages that were used in the memo, with the retrieval terms highlighted.
+
+The styling (`.streamlit/config.toml` and the CSS in `app.py`) uses PACRA's site palette: navy `#011753`, greys, and light panels.
 
 ## How it works
 
